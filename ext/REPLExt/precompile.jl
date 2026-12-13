@@ -41,7 +41,8 @@ let
         end
     end
 
-    if Base.generating_output()
+    # The WASI system image has an offline package workload.
+    if !(Sys.KERNEL === :WASI && Base.JLOptions().incremental == 0) && Base.generating_output()
         ccall(:jl_tag_newly_inferred_enable, Cvoid, ())
         try
             pkgreplmode_precompile()

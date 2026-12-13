@@ -34,7 +34,7 @@ end
 
 function exezstd()
     # If the JLL is available, use the wrapper function defined in there
-    if Zstd_jll.is_available()
+    if Sys.KERNEL !== :WASI && Zstd_jll.is_available()
         return Zstd_jll.zstd()
     end
 
@@ -564,8 +564,7 @@ Get the decompression command for a tarball by detecting format via magic bytes.
 For an uncompressed tarball, this is `tarball_path` itself. Either way, the result
 can be passed to `open` to read the tar stream.
 """
-function get_extract_cmd(tarball_path::AbstractString)
-    format = detect_archive_format(tarball_path)
+function get_extract_cmd(tarball_path::AbstractString, format = detect_archive_format(tarball_path))
     # 7z would extract the members of a tar file rather than pass it through
     format == "tar" && return tarball_path
     # The 7-Zip bundled since Julia 1.12 cannot decompress lz4 (#4875)
@@ -583,12 +582,23 @@ function get_extract_cmd(tarball_path::AbstractString)
     end
 end
 
+include("WASIDecoders.jl")
+
+function open_archive(f, path::AbstractString)
+    format = detect_archive_format(path)
+    format == "gzip" && return open_decoded(f, path, open_gzip)
+    format == "zstd" && return open_decoded(f, path, open_zstd)
+    return open(f, get_extract_cmd(path, format))
+end
+
 function unpack(
         tarball_path::AbstractString,
         dest::AbstractString;
         verbose::Bool = false,
     )
-    return Tar.extract(get_extract_cmd(tarball_path), dest, copy_symlinks = copy_symlinks())
+    return open_archive(tarball_path) do io
+        Tar.extract(io, dest, copy_symlinks = copy_symlinks())
+    end
 end
 
 """
@@ -727,7 +737,7 @@ function download_verify_unpack(
             @info("Unpacking $(tarball_path) into $(dest)...")
         end
         isnothing(progress) || progress(10000, 10000; status = "unpacking")
-        open(get_extract_cmd(tarball_path)) do io
+        open_archive(tarball_path) do io
             Tar.extract(io, dest, copy_symlinks = copy_symlinks())
         end
     finally
@@ -879,7 +889,7 @@ function verify_archive_tree_hash(compressed_tar::AbstractString, expected_hash:
     # tarball, tree hash verification requires that the file can i) be
     # decompressed and ii) is a proper archive.
     calc_hash = try
-        Base.SHA1(open(Tar.tree_hash, get_extract_cmd(compressed_tar)))
+        Base.SHA1(open_archive(Tar.tree_hash, compressed_tar))
     catch err
         @warn "unable to decompress and read archive" exception = err
         return false

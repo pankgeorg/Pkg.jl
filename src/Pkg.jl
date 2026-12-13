@@ -1142,7 +1142,7 @@ function _auto_gc(ctx::Types.Context)
         DEPOT_LAST_GC_TIMESTAMPS[depot] = last_gc
     end
 
-    return if curr_time - DEPOT_LAST_GC_TIMESTAMPS[depot] > delay_secs
+    return if curr_time - get(DEPOT_LAST_GC_TIMESTAMPS, depot, curr_time) > delay_secs
         printpkgstyle(ctx.io, :Info, "We haven't cleaned this depot up for a bit, running Pkg.gc()...", color = Base.info_color())
         try
             Pkg.gc(ctx)

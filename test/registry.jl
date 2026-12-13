@@ -781,6 +781,43 @@ end
     end
 end
 
+@testset "Package server registry listing" begin
+    uuid = UUID("e9fceed0-5623-4384-aff0-6db4c442647a")
+    hash = Base.SHA1("0123456789abcdef0123456789abcdef01234567")
+    html = "<html>\n<body>Not a registry listing</body>\n</html>\n"
+    invalid_uuid = "/registry/g9fceed0-5623-4384-aff0-6db4c442647a/$hash\n"
+    invalid_hash = "/registry/$uuid/$("g"^40)\n"
+    short_hash = "/registry/$uuid/0123\n"
+    body = Ref(html)
+    server = http_server() do sock, _
+        response = body[]
+        write(sock, "HTTP/1.1 200 OK\r\nContent-Length: $(ncodeunits(response))\r\nConnection: close\r\n\r\n")
+        write(sock, response)
+    end
+    try
+        withenv("JULIA_PKG_SERVER" => server.url) do
+            warning = "no valid registry entries found in $(server.url)/registries"
+            for response in (html, invalid_uuid, invalid_hash, short_hash)
+                body[] = response
+                url, registries = @test_logs (:warn, warning) Pkg.Registry.pkg_server_registry_info()
+                @test url == server.url
+                @test isempty(registries)
+            end
+
+            body[] = ""
+            _, registries = @test_logs Pkg.Registry.pkg_server_registry_info()
+            @test isempty(registries)
+
+            valid = "/registry/$(uppercase(string(uuid)))/$(uppercase(string(hash)))\n"
+            body[] = html * invalid_uuid * invalid_hash * valid * short_hash
+            _, registries = @test_logs Pkg.Registry.pkg_server_registry_info()
+            @test registries == Dict(uuid => hash)
+        end
+    finally
+        server.close()
+    end
+end
+
 @testset "Offline registry operations" begin
     mktempdir() do dir
         setup_test_registries(dir)

@@ -41,7 +41,7 @@ module Registry
 import ..Pkg
 using ..Pkg: depots, depots1, printpkgstyle, stderr_f, isdir_nothrow, pathrepr, pkg_server,
     GitTools, atomic_toml_write, create_cachedir_tag
-using ..Pkg.PlatformEngines: download_verify_unpack, download, download_verify, verify_archive_tree_hash, get_extract_cmd, detect_archive_format
+using ..Pkg.PlatformEngines: download_verify_unpack, download, download_verify, verify_archive_tree_hash, open_archive, detect_archive_format
 using UUIDs, LibGit2, TOML, Dates
 import FileWatching
 
@@ -105,7 +105,7 @@ const DEFAULT_REGISTRIES =
     ),
 ]
 
-function pkg_server_registry_info()
+function fetch_registry_listing()
     registry_info = Dict{UUID, Base.SHA1}()
     server = pkg_server()
     server === nothing && return nothing
@@ -123,24 +123,33 @@ function pkg_server_registry_info()
     download_ok || return nothing
     open(tmp_path) do io
         for line in eachline(io)
-            if (m = match(r"^/registry/([^/]+)/([^/]+)$", line)) !== nothing
-                uuid = UUID(m.captures[1]::SubString{String})
+            if (m = match(r"^/registry/([^/]+)/([0-9a-fA-F]{40})$", line)) !== nothing
+                uuid = tryparse(UUID, m.captures[1]::SubString{String})
+                uuid === nothing && continue
                 hash = Base.SHA1(m.captures[2]::SubString{String})
                 registry_info[uuid] = hash
             end
         end
     end
+    invalid_listing = isempty(registry_info) && filesize(tmp_path) > 0
     Base.rm(tmp_path, force = true)
-    return server, registry_info
+    if invalid_listing
+        @warn "no valid registry entries found in $server/registries"
+    end
+    return (; server, registry_info, invalid_listing)
 end
 
-function pkg_server_registry_urls()
-    server_registry_info = pkg_server_registry_info()
+function pkg_server_registry_info()
+    listing = fetch_registry_listing()
+    listing === nothing && return nothing
+    return listing.server, listing.registry_info
+end
+
+function pkg_server_registry_urls(listing = fetch_registry_listing())
     registry_urls = Dict{UUID, String}()
-    server_registry_info === nothing && return registry_urls
-    server, registry_info = server_registry_info
-    for (uuid, hash) in registry_info
-        registry_urls[uuid] = "$server/registry/$uuid/$hash"
+    listing === nothing && return registry_urls
+    for (uuid, hash) in listing.registry_info
+        registry_urls[uuid] = "$(listing.server)/registry/$uuid/$hash"
     end
     return registry_urls
 end
@@ -274,7 +283,8 @@ function download_registries(io::IO, regs::Vector{RegistrySpec}, depots::Union{S
         reachable_uuids = map(r -> r.uuid, reachable_registries(; depots))
         filter!(r -> !in(r.uuid, reachable_uuids), regs)
 
-        registry_urls = pkg_server_registry_urls()
+        listing = fetch_registry_listing()
+        registry_urls = pkg_server_registry_urls(listing)
         for reg in regs
             if reg.path !== nothing && reg.url !== nothing
                 Pkg.Types.pkgerror(
@@ -351,6 +361,9 @@ function download_registries(io::IO, regs::Vector{RegistrySpec}, depots::Union{S
                         save_registry_update_log(registry_update_log)
                         return
                     elseif reg.url !== nothing # clone from url
+                        if listing !== nothing && listing.invalid_listing
+                            printpkgstyle(io, :Info, "falling back to Git")
+                        end
                         # retry to help spurious connection issues, particularly on CI
                         # Use shallow clone (depth=1) for registries since we only need the latest state
                         repo = retry(GitTools.clone, delays = fill(1.0, 5), check = (s, e) -> isa(e, LibGit2.GitError))(io, reg.url, tmp; header = "registry from $(repr(reg.url))", depth = 1)

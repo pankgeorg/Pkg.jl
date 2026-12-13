@@ -363,7 +363,7 @@ function uncompress_registry(compressed_tar::AbstractString)
     data = Dict{String, String}()
     buf = Vector{UInt8}(undef, Tar.DEFAULT_BUFFER_SIZE)
     io = IOBuffer()
-    open(get_extract_cmd(compressed_tar)) do tar
+    open_archive(compressed_tar) do tar
         read_tarball_simple(x -> true, tar; buf = buf) do hdr
             Tar.read_data(tar, io; size = hdr.size, buf = buf)
             data[hdr.path] = String(take!(io))

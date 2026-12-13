@@ -1684,7 +1684,7 @@ function install_archive(
         try
             unpack(path, dir; verbose = false)
         catch e
-            e isa ProcessFailedException || rethrow()
+            e isa Union{ProcessFailedException, PlatformEngines.ArchiveDecodeError} || rethrow()
             @warn "failed to extract archive downloaded from $(url)"
             url_success = false
         end

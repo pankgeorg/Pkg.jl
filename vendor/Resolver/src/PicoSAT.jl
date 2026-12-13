@@ -17,7 +17,7 @@ adjust(p::Ptr{Cvoid}, N::Integer) =
 add(p::Ptr{Cvoid}, v::Integer) =
     ccall((:picosat_add, lib), Cint, (Ptr{Cvoid}, Cint), p, v)
 assume(p::Ptr{Cvoid}, v::Integer) =
-    ccall((:picosat_assume, lib), Cint, (Ptr{Cvoid}, Cint), p, v)
+    ccall((:picosat_assume, lib), Cvoid, (Ptr{Cvoid}, Cint), p, v)
 set_default_phase_lit(p::Ptr{Cvoid}, lit::Integer, phase::Integer) =
     ccall((:picosat_set_default_phase_lit, lib), Cvoid,
           (Ptr{Cvoid}, Cint, Cint), p, lit, phase)

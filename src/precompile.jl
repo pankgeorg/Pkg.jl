@@ -274,7 +274,8 @@ let
         return nothing
     end
 
-    if Base.generating_output() && Base.JLOptions().use_pkgimages != 0
+    # The WASI system image has an offline package workload.
+    if !(Sys.KERNEL === :WASI && Base.JLOptions().incremental == 0) && Base.generating_output() && Base.JLOptions().use_pkgimages != 0
         ccall(:jl_tag_newly_inferred_enable, Cvoid, ())
         try
             pkg_precompile()
